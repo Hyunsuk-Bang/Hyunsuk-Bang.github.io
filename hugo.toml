@@ -28,6 +28,10 @@ enableRobotsTXT = true
     url = "https://github.com/Hyunsuk-Bang"
 
   [[params.socialIcons]]
+    name = "linkedin"
+    url = "https://www.linkedin.com/in/hyunsuk-bang/"
+
+  [[params.socialIcons]]
     name = "rss"
     url = "/index.xml"
 
@@ -45,6 +49,11 @@ enableRobotsTXT = true
   name = "About"
   url = "/about/"
   weight = 30
+
+[[menu.main]]
+  name = "Resume"
+  url = "/resume/"
+  weight = 40
 
 [markup.highlight]
   codeFences = true
