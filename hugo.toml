@@ -1,0 +1,52 @@
+baseURL = "https://hyunsuk-bang.github.io/"
+locale = "en-us"
+title = "Hyunsuk Bang"
+theme = "PaperMod"
+enableRobotsTXT = true
+
+[pagination]
+  pagerSize = 10
+
+[params]
+  env = "production"            # enables og/twitter cards and sitemap metadata
+  description = "Kubernetes, platform engineering, and lessons from a homelab."
+  author = "Hyunsuk Bang"
+  defaultTheme = "auto"
+  ShowReadingTime = true
+  ShowCodeCopyButtons = true
+  ShowToc = true
+  TocOpen = false
+  ShowPostNavLinks = true
+  ShowBreadCrumbs = true
+
+  [params.homeInfoParams]
+    Title = "Hi, I'm Hyunsuk"
+    Content = "Senior SRE on a platform team running hundreds of Kubernetes clusters. I write about what breaks, how I measured it, and what I changed."
+
+  [[params.socialIcons]]
+    name = "github"
+    url = "https://github.com/Hyunsuk-Bang"
+
+  [[params.socialIcons]]
+    name = "rss"
+    url = "/index.xml"
+
+[[menu.main]]
+  name = "Posts"
+  url = "/posts/"
+  weight = 10
+
+[[menu.main]]
+  name = "Tags"
+  url = "/tags/"
+  weight = 20
+
+[[menu.main]]
+  name = "About"
+  url = "/about/"
+  weight = 30
+
+[markup.highlight]
+  codeFences = true
+  guessSyntax = true
+  style = "monokai"
