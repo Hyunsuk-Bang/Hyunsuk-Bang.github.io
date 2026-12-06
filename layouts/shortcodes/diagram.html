@@ -1,0 +1,12 @@
+{{- /*
+  Inline an SVG from static/ so it inherits the theme's text color (light/dark).
+  Usage: {{< diagram src="diagrams/x.svg" caption="Markdown caption" >}}
+  Clicking the diagram opens the SVG file at full size.
+*/ -}}
+{{- $src := .Get "src" -}}
+<figure class="diagram">
+  <a href="{{ $src | relURL }}" title="Open full size" style="box-shadow:none">{{ readFile (printf "static/%s" $src) | safeHTML }}</a>
+  {{- with .Get "caption" }}
+  <figcaption>{{ . | markdownify }}</figcaption>
+  {{- end }}
+</figure>

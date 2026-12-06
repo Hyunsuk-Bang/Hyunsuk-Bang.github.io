@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 612" role="img" aria-labelledby="rrs-title rrs-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, 'Helvetica Neue', sans-serif" style="width:100%;height:auto;max-width:720px;color:inherit">
+  <title id="rrs-title">Sequence of the key rotation race, before the fix</title>
+  <desc id="rrs-desc">Three timelines: Node A, kube-apiserver, Node B. At the start A is on key ID 3 and B, restarted earlier, is on key ID 4 with its SPI 4 states ready. B sends ESP with SPI 3 because min(4, 3) = 3, and A decrypts it. Step 1: A's agent restarts with key ID 4 and sets cilium_encrypt_state to 4. Step 2: A updates its CiliumNode to key ID 4 through the kube-apiserver. Step 3: the apiserver sends a watch event to every node, including B. Step 4: B writes A to SPI 4 in its node map and now picks min(4, 4) = 4. Step 5: B sends ESP with SPI 4, and A drops it in XFRM because it has no IN state from B for SPI 4 yet (XfrmInNoStates). This repeats for every packet in the drop window, while A's agent is still inserting XFRM states one peer at a time and hasn't reached B. Step 6: A's agent reaches B and creates the IN state from B for SPI 4. Step 7: B's next ESP packet with SPI 4 is decrypted. The window lasts from step 2 to step 6 and grows with the number of nodes.</desc>
+  <style>
+    text { paint-order: stroke; stroke: var(--theme, #fff); stroke-width: 5px; stroke-linejoin: round; }
+    .bg { fill: var(--theme, #fff); }
+  </style>
+  <defs>
+    <marker id="rrs-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+    <marker id="rrs-arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#e5484d"/>
+    </marker>
+    <marker id="rrs-arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2da44e"/>
+    </marker>
+  </defs>
+
+  <!-- lifelines (drawn first, everything else sits on top) -->
+  <g stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 4">
+    <path d="M110 72 V548"/>
+    <path d="M360 46 V548"/>
+    <path d="M610 72 V548"/>
+  </g>
+
+  <!-- headers -->
+  <g class="bg">
+    <rect x="40" y="10" width="140" height="36" rx="8"/>
+    <rect x="280" y="10" width="160" height="36" rx="8"/>
+    <rect x="540" y="10" width="140" height="36" rx="8"/>
+  </g>
+  <g stroke="currentColor" stroke-width="1.3" fill="currentColor" fill-opacity="0.05">
+    <rect x="40" y="10" width="140" height="36" rx="8"/>
+    <rect x="280" y="10" width="160" height="36" rx="8"/>
+    <rect x="540" y="10" width="140" height="36" rx="8"/>
+  </g>
+  <g fill="currentColor" font-size="14" font-weight="700" text-anchor="middle">
+    <text x="110" y="33">Node A</text>
+    <text x="360" y="33">kube-apiserver</text>
+    <text x="610" y="33">Node B</text>
+  </g>
+  <g fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">
+    <text x="110" y="64">on key ID 3</text>
+    <text x="610" y="64">on key ID 4 (restarted earlier)</text>
+  </g>
+
+  <!-- before: SPI 3 works -->
+  <path d="M608 98 H114" stroke="#2da44e" stroke-width="2" fill="none" marker-end="url(#rrs-arrow-green)"/>
+  <text x="485" y="91" fill="currentColor" font-size="12" text-anchor="middle">ESP, SPI 3 ✓ (min(4, 3) = 3)</text>
+
+  <!-- 1: A restarts -->
+  <rect class="bg" x="14" y="116" width="224" height="42" rx="6"/>
+  <rect x="14" y="116" width="224" height="42" rx="6" fill="#3b82f6" fill-opacity="0.12" stroke="currentColor" stroke-width="1"/>
+  <g fill="currentColor" font-size="12">
+    <text x="24" y="133" font-weight="700">① agent restarts with key ID 4</text>
+    <text x="24" y="150">cilium_encrypt_state = 4</text>
+  </g>
+
+  <!-- 2: A advertises -->
+  <path d="M112 184 H356" stroke="currentColor" stroke-width="1.6" stroke-dasharray="6 4" fill="none" marker-end="url(#rrs-arrow)"/>
+  <text x="234" y="177" fill="currentColor" font-size="12" font-weight="600" text-anchor="middle">② CiliumNode A: key ID 4</text>
+
+  <!-- A's agent busy inserting XFRM states during the window -->
+  <rect class="bg" x="103" y="184" width="14" height="274"/>
+  <rect x="103" y="184" width="14" height="274" fill="#3b82f6" fill-opacity="0.35" stroke="currentColor" stroke-width="1"/>
+  <g fill="currentColor" font-size="12">
+    <text x="128" y="246" font-weight="700">A's agent is still inserting</text>
+    <text x="128" y="263">XFRM states, one peer at a time,</text>
+    <text x="128" y="280">and hasn't reached B yet</text>
+  </g>
+
+  <!-- 3: watch event -->
+  <path d="M364 218 H606" stroke="currentColor" stroke-width="1.6" stroke-dasharray="6 4" fill="none" marker-end="url(#rrs-arrow)"/>
+  <text x="485" y="211" fill="currentColor" font-size="12" font-weight="600" text-anchor="middle">③ watch event (to every node)</text>
+
+  <!-- 4: B switches to SPI 4 for A -->
+  <rect class="bg" x="514" y="234" width="192" height="42" rx="6"/>
+  <rect x="514" y="234" width="192" height="42" rx="6" fill="#3b82f6" fill-opacity="0.12" stroke="currentColor" stroke-width="1"/>
+  <g fill="currentColor" font-size="12">
+    <text x="524" y="251" font-weight="700">④ node map: A → SPI 4</text>
+    <text x="524" y="268">to A: min(4, 4) = 4</text>
+  </g>
+
+  <!-- 5: drops -->
+  <g stroke="#e5484d" stroke-width="2.2" fill="none" marker-end="url(#rrs-arrow-red)">
+    <path d="M608 312 H120"/>
+    <path d="M608 348 H120"/>
+  </g>
+  <g fill="#e5484d" font-size="12.5" font-weight="700" text-anchor="middle">
+    <text x="485" y="305">⑤ ESP, SPI 4</text>
+    <text x="485" y="341">ESP, SPI 4</text>
+  </g>
+  <g stroke="#e5484d" stroke-width="2.6" stroke-linecap="round">
+    <path d="M76 304 L92 320 M92 304 L76 320"/>
+    <path d="M76 340 L92 356 M92 340 L76 356"/>
+  </g>
+  <g fill="#e5484d" font-size="12">
+    <text x="128" y="378" font-weight="700">dropped in A's XFRM:</text>
+    <text x="128" y="395">no IN state from B for SPI 4</text>
+    <text x="128" y="412">(XfrmInNoStates)</text>
+  </g>
+
+  <!-- drop window bracket on A -->
+  <path d="M46 184 H38 V458 H46" stroke="#e5484d" stroke-width="1.6" fill="none"/>
+  <text x="28" y="321" fill="#e5484d" font-size="12" font-weight="700" text-anchor="middle" transform="rotate(-90 28 321)">drop window</text>
+
+  <!-- 6: A creates the IN state -->
+  <rect class="bg" x="14" y="458" width="220" height="42" rx="6"/>
+  <rect x="14" y="458" width="220" height="42" rx="6" fill="#3b82f6" fill-opacity="0.12" stroke="currentColor" stroke-width="1"/>
+  <g fill="currentColor" font-size="12">
+    <text x="24" y="475" font-weight="700">⑥ agent gets to B</text>
+    <text x="24" y="492">creates IN state from B, SPI 4</text>
+  </g>
+
+  <!-- 7: works again -->
+  <path d="M608 530 H114" stroke="#2da44e" stroke-width="2" fill="none" marker-end="url(#rrs-arrow-green)"/>
+  <text x="485" y="523" fill="currentColor" font-size="12" text-anchor="middle">⑦ ESP, SPI 4 ✓ decrypted</text>
+
+  <!-- legend + footer -->
+  <g stroke-width="1.6" fill="none">
+    <path d="M150 572 H186" stroke="currentColor" stroke-dasharray="6 4"/>
+    <path d="M380 572 H416" stroke="currentColor"/>
+  </g>
+  <g fill="currentColor" font-size="12">
+    <text x="194" y="576">Kubernetes API</text>
+    <text x="424" y="576">packets on the wire</text>
+  </g>
+  <text x="360" y="602" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">The window runs from ② to ⑥. A has N−1 peers to get through, so it grows with cluster size.</text>
+</svg>

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 196" role="img" aria-labelledby="rok-title rok-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, 'Helvetica Neue', sans-serif" style="width:100%;height:auto;max-width:720px;color:inherit">
+  <title id="rok-title">Key rotation from key ID 3 to 4 with one node still on key ID 3: no drops</title>
+  <desc id="rok-desc">Node A has restarted and advertises key ID 4; its old SPI 3 states are still in the kernel. Node B has not restarted yet and advertises key ID 3. A sends to B with min(4, 3) = 3, so SPI 3. B sends to A with min(3, 4) = 3, so SPI 3. Both nodes have SPI 3 states, so both directions work.</desc>
+  <defs>
+    <marker id="rok-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2da44e"/>
+    </marker>
+  </defs>
+
+  <text x="20" y="22" fill="#2da44e" font-size="14" font-weight="700">✓ Fine: one node is still on the old key ID (3 → 4)</text>
+
+  <g stroke="currentColor" stroke-width="1.2" fill="currentColor" fill-opacity="0.05">
+    <rect x="20" y="36" width="230" height="104" rx="8"/>
+    <rect x="470" y="36" width="230" height="104" rx="8"/>
+  </g>
+  <g fill="currentColor" font-size="12.5">
+    <text x="34" y="60" font-weight="700">Node A, restarted</text>
+    <text x="34" y="82">advertises key ID 4</text>
+    <text x="34" y="102">old SPI 3 states are still</text>
+    <text x="34" y="120">in the kernel</text>
+    <text x="484" y="60" font-weight="700">Node B, not restarted yet</text>
+    <text x="484" y="82">advertises key ID 3</text>
+    <text x="484" y="102">SPI 3 states</text>
+  </g>
+
+  <g stroke="#2da44e" stroke-width="2" fill="none" marker-end="url(#rok-arrow)">
+    <path d="M252 72 H466"/>
+    <path d="M468 112 H254"/>
+  </g>
+  <g fill="currentColor" font-size="12" text-anchor="middle">
+    <text x="360" y="64">A → B: min(4, 3) = 3, SPI 3 ✓</text>
+    <text x="360" y="104">B → A: min(3, 4) = 3, SPI 3 ✓</text>
+  </g>
+
+  <text x="360" y="172" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">Both directions use SPI 3, and both nodes still have SPI 3 states.</text>
+  <text x="360" y="189" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">The old states stay until ipsec-key-rotation-duration reclaims them.</text>
+</svg>
