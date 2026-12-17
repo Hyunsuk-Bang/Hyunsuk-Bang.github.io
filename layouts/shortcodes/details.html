@@ -1,0 +1,8 @@
+{{- /*
+  Collapsible block, closed by default.
+  Usage: {{< details summary="Markdown summary" >}} markdown, code fences ok {{< /details >}}
+*/ -}}
+<details class="code-details">
+  <summary>{{ .Get "summary" | markdownify }}</summary>
+  <div class="inner">{{ .Inner | .Page.RenderString (dict "display" "block") }}</div>
+</details>

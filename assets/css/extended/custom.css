@@ -1,0 +1,4 @@
+/* PaperMod sets h4 to 16px, smaller than the 18px body text. */
+.md-content h4 {
+    font-size: 20px;
+}
