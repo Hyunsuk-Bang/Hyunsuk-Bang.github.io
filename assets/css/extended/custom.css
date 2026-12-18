@@ -2,3 +2,21 @@
 .md-content h4 {
     font-size: 20px;
 }
+
+/* Code blocks break out of the 720px text column on wide screens, centred on
+   it, so long Go lines need less sideways scrolling. Prose keeps its width. */
+@media (min-width: 1150px) {
+    .md-content .highlight:not(table) {
+        --code-width: 1080px;
+        width: var(--code-width);
+        margin-left: calc((100% - var(--code-width)) / 2);
+    }
+}
+
+/* PaperMod clips a details element's content so it can animate its height,
+   which cut off the sides of the wider code blocks above. Clip only
+   vertically, which is all the animation needs. */
+.code-details::details-content {
+    overflow-x: visible;
+    overflow-y: clip;
+}
