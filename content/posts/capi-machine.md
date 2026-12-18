@@ -165,7 +165,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (retres ct
 ```
 
 {{< /details >}}
-There is a list of functions that always run in every reconciliation. They are defined in `alwaysReconcile` and called by the `doReconcile` function.
+
+Before any step runs, `Reconcile` reads the Machine and its Cluster and adds the `machine.cluster.x-k8s.io` finalizer if it's missing. When it adds the finalizer, it returns right away, and the update itself triggers the next reconcile. The finalizer has to come first: a Machine deleted before it had one would be removed by the API server at once, and the VM, the bootstrap config and the Node it had started would be left behind with nothing to clean them up.
+
+Next, it stops if the Cluster or the Machine is paused. Otherwise it reads the owning MachineSet and MachineDeployment into `scope` and registers the deferred function that writes the status (see [After the steps](#after-the-steps-the-deferred-function)).
+
+The steps come in two lists. `alwaysReconcile` runs in every reconciliation, even when the Machine is being deleted. A deleting Machine adds `reconcileDelete` at the end; any other Machine adds `reconcileInPlaceUpdate`. Both lists are run by `doReconcile`.
 
 {{< details summary="`machine_controller.go` L373–393: doReconcile" >}}
 
@@ -506,7 +511,13 @@ func (r *Reconciler) ensureExternalOwnershipAndWatch(ctx context.Context, cluste
 
 {{< /details >}}
 
-`reconcileBootstrap` is for waiting until the Machine acquires its bootstrap data.
+`reconcileBootstrap` waits until the Machine has its bootstrap data: the Secret with the cloud-init (or Ignition) the VM boots with.
+
+- If there is no `spec.bootstrap.configRef`, there is nothing to do. The user put the Secret's name in `spec.bootstrap.dataSecretName` themselves.
+- Otherwise it reads the config object (a KubeadmConfig, for example) through `ensureExternalOwnershipAndWatch`. That function makes sure the Machine controller watches that kind, so a change to the config triggers a reconcile of its Machine. It also makes the Machine the config's controller owner. The MachineSet or the control plane that created the config owned it at first, because the Machine didn't exist yet, and those owner references are replaced here. And it sets the cluster-name label.
+- If the config doesn't exist, it requeues after 30 seconds, unless the Machine is being deleted.
+- If `spec.bootstrap.dataSecretName` is already set, the job is done: it sets `status.initialization.bootstrapDataSecretCreated`.
+- Otherwise it waits for the provider to report that the data Secret was created. There is no requeue here; the watch brings the Machine back when the config changes. Once the Secret exists, it copies its name into `spec.bootstrap.dataSecretName`, which is the field the infrastructure provider reads.
 
 #### `reconcileInfrastructure`
 
@@ -1038,7 +1049,9 @@ func (r *Reconciler) reconcileCertificateExpiry(_ context.Context, s *scope) (ct
 
 {{< /details >}}
 
-This only applies to control-plane Machines. This function gets the certificate expiry either from Machine annotations or bootstrap config annotation and sets the Machine status with expiry dates.
+This only applies to control plane Machines. It reads the `machine.cluster.x-k8s.io/certificates-expiry` annotation, first from the Machine and then from the bootstrap config, and copies the date to `status.certificatesExpiryDate`. If neither has it, the field is cleared.
+
+The Machine controller only copies the date. With kubeadm, KCP reads the API server certificate's expiry from the Node and writes the annotation on the KubeadmConfig. KCP is also what uses the date: with `spec.rollout.before.certificatesExpiryDays`, it rolls out Machines whose certificates expire within that many days.
 
 ## After the steps: the deferred function
 
@@ -1204,6 +1217,25 @@ func patchMachine(ctx context.Context, patchHelper *patch.Helper, machine *clust
 ```
 
 {{< /details >}}
+
+The deferred function runs after the steps, every time, even when a step returned an error. It does two things.
+
+First, `updateStatus` turns what the steps found into conditions. The steps record facts, like `status.nodeRef` and `status.initialization`, and `updateStatus` derives the conditions from them and from the objects read into `scope`: `BootstrapConfigReady`, `InfrastructureReady`, `NodeReady` and `NodeHealthy`, then the Machine's own `Deleting`, `Updating`, `UpToDate`, `Ready` and `Available`, and finally the phase. `setAvailableCondition` can also ask for a requeue, so the Machine is checked again once `minReadySeconds` has passed.
+
+The phase is worked out again on every pass, and a later row wins over an earlier one:
+
+| Phase | When |
+|---|---|
+| Pending | the phase is empty (a new Machine) |
+| Provisioning | the bootstrap data exists but the infrastructure isn't provisioned |
+| Provisioned | `spec.providerID` is set |
+| Running | `status.nodeRef` is set and the infrastructure is provisioned |
+| Updating | the `Updating` condition is True (an in-place update) |
+| Deleting | the deletion timestamp is set |
+
+If no row matches, the phase stays what it was. And nothing in the table looks at the Node itself, which is why a Machine whose Node was deleted still says `Running`.
+
+Then `patchMachine` writes everything in one patch. It tells the patch helper which conditions this controller owns, so on a conflict its values win for those. Conditions written by other controllers, like MHC's `HealthCheckSucceeded` or KCP's etcd conditions, aren't forced. `status.observedGeneration` is only updated when the reconcile succeeded, so an `observedGeneration` behind `metadata.generation` means the last reconcile of the current spec failed.
 
 ## Deleting a Machine
 
@@ -1687,3 +1719,17 @@ func (r *Reconciler) deleteNode(ctx context.Context, cluster *clusterv1.Cluster,
 ```
 
 {{< /details >}}
+
+When the Machine has a deletion timestamp, `Reconcile` runs `alwaysReconcile` first and `reconcileDelete` after it. The normal steps matter here too: they read the InfraMachine, the bootstrap config and the Node into `scope`, and `reconcileDelete` needs all three. `reconcileDelete` is a sequence. A step that isn't finished returns, and the next pass starts again from the top.
+
+1. **Is deleting the Node allowed?** `isDeleteNodeAllowed` says no if the Cluster or its control plane is being deleted, if there is no `nodeRef` (it tries one last lookup by `providerID` first), or if no active control plane Machines are left. If the answer is no, steps 2–4 and 8 are skipped. A control plane that sets `status.externalManagedControlPlane` skips the control plane count, because its Nodes aren't Machines. Kamaji sets it, and both of my KamajiControlPlanes report it, so my workers do get drained and their Nodes deleted.
+2. **Pre-drain hooks.** While the Machine has an annotation starting with `pre-drain.delete.hook.machine.cluster.x-k8s.io`, wait. Whoever added it removes it when they are done.
+3. **Drain.** Cordon the Node and evict its Pods, respecting PodDisruptionBudgets, and check again every 20 seconds until it's empty. If the Node is unreachable, Pods that are already terminating are ignored, because their kubelet will never confirm it. The drain is skipped with the `machine.cluster.x-k8s.io/exclude-node-draining` annotation, once `nodeDrainTimeoutSeconds` has passed (no limit by default), or if the InfraMachine is gone or already being deleted.
+4. **Volumes.** Wait until the volumes are detached from the Node. The escape hatches are the same kind: `machine.cluster.x-k8s.io/exclude-wait-for-node-volume-detach` and `nodeVolumeDetachTimeoutSeconds`.
+5. **Pre-terminate hooks.** The same as pre-drain, with `pre-terminate.delete.hook.machine.cluster.x-k8s.io`. KCP uses one to remove the etcd member only after the drain and the volume detach.
+6. **Infrastructure.** Delete the InfraMachine (for me, the ProxmoxMachine) and wait until it's gone. The provider's own finalizer deletes the VM first.
+7. **Bootstrap config.** Delete it and wait.
+8. **Node.** Delete the Node from the workload cluster, only now that the infrastructure is gone (the comment links issue #2565). If that fails, retry until `nodeDeletionTimeoutSeconds` (10 seconds by default) runs out, then move on without it.
+9. **Finalizer.** Remove it. The deferred patch writes that, and the API server deletes the Machine.
+
+Each step leaves a trace while it waits. `status.deletion` records when the drain, the volume detach and each hook wait started, and the `Deleting` condition's reason says which step it is on: `WaitingForPreDrainHook`, `DrainingNode`, `WaitingForVolumeDetach`, `WaitingForPreTerminateHook`, `WaitingForInfrastructureDeletion`, `WaitingForBootstrapDeletion` or `DeletingNode`. So `kubectl describe machine` shows where a stuck deletion is stuck.
